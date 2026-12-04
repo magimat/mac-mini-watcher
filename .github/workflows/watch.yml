@@ -35,7 +35,7 @@ jobs:
 
       - name: Check stock
         env:
-          MIN_MEMORY_GB: "32"
+          MIN_MEMORY_GB: "24"
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
