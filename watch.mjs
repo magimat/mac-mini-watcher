@@ -308,6 +308,28 @@ async function touchHeartbeat() {
 }
 
 async function main() {
+  // --test-email: send one sample message and exit, so delivery can be
+  // verified without waiting for real stock.
+  if (process.argv.includes("--test-email")) {
+    if (!process.env.SMTP_HOST || !process.env.SMTP_PASS || !process.env.EMAIL_TO) {
+      throw new Error("Test email needs SMTP_HOST, SMTP_PASS and EMAIL_TO");
+    }
+    const sample = [
+      {
+        source: "Test",
+        id: "test",
+        title: "Mac mini watcher test message",
+        config: `${MIN_GB}GB / 512GB`,
+        price: 1849,
+        url: "https://github.com/magimat/mac-mini-watcher",
+        note: "Delivery works. Real alerts show the store, condition and live price.",
+      },
+    ];
+    await sendEmail(sample, formatHits(sample), "Mac mini watcher test email");
+    console.log(`Test email sent to ${process.env.EMAIL_TO}`);
+    return;
+  }
+
   const state = (await loadState()) || { seen: {} };
   state.seen = state.seen || {};
   const fresh = [];

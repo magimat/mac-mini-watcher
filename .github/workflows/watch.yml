@@ -4,7 +4,12 @@ on:
   schedule:
     # GitHub's scheduler is best-effort; runs can be delayed a few minutes.
     - cron: "*/15 * * * *"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      test_email:
+        description: "Send a test email (no stock check)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -40,6 +45,17 @@ jobs:
           EMAIL_TO: ${{ vars.EMAIL_TO }}
           EMAIL_FROM: ${{ vars.EMAIL_FROM }}
         run: node watch.mjs
+
+      - name: Send test email
+        if: ${{ inputs.test_email }}
+        env:
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          SMTP_PORT: ${{ vars.SMTP_PORT }}
+          SMTP_USER: ${{ vars.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          EMAIL_TO: ${{ vars.EMAIL_TO }}
+          EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+        run: node watch.mjs --test-email
 
       - name: Persist state
         run: |
