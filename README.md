@@ -47,22 +47,17 @@ secret**, add:
 ### Email alerts (instead of or alongside ntfy)
 
 Email is sent through your own mail provider's SMTP server, so no third-party
-service is involved. Add these **repository variables** (Settings → Secrets and
-variables → Actions → **Variables** tab):
+service is involved. Add these **secrets** (Settings → Secrets and variables →
+Actions → **Secrets** tab) — secrets stay hidden even if the repo is public:
 
-| Variable | Example |
+| Secret | Example |
 |---|---|
 | `SMTP_HOST` | `smtp.gmail.com` |
 | `SMTP_PORT` | `465` |
 | `SMTP_USER` | `you@gmail.com` |
+| `SMTP_PASS` | an app password for that mailbox |
 | `EMAIL_TO` | where alerts go (can be the same) |
 | `EMAIL_FROM` | optional, defaults to `SMTP_USER` |
-
-And one **secret**:
-
-| Secret | Value |
-|---|---|
-| `SMTP_PASS` | an app password for that mailbox |
 
 Provider settings:
 

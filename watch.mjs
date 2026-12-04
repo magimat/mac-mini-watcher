@@ -276,7 +276,7 @@ async function notify(hits) {
   // run fails visibly and the items are not marked as seen.
   if (!DRY && process.env.SMTP_HOST && process.env.SMTP_PASS && process.env.EMAIL_TO) {
     await sendEmail(hits, body, title);
-    console.log(`Email sent to ${process.env.EMAIL_TO}`);
+    console.log("Email sent.");
   }
 
   if (process.env.GITHUB_STEP_SUMMARY) {
@@ -326,7 +326,7 @@ async function main() {
       },
     ];
     await sendEmail(sample, formatHits(sample), "Mac mini watcher test email");
-    console.log(`Test email sent to ${process.env.EMAIL_TO}`);
+    console.log("Test email sent.");
     return;
   }
 
