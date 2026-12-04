@@ -1,0 +1,308 @@
+#!/usr/bin/env node
+/**
+ * Mac mini restock watcher (Canada)
+ *
+ * Checks Apple Certified Refurbished, openbox.ca and Best Buy Canada for
+ * Mac mini configurations with a given amount of unified memory (32GB by
+ * default), and notifies via ntfy and/or a Discord webhook.
+ *
+ * State is kept in state.json so each unit is announced only once. A unit
+ * that sells out and comes back is announced again.
+ *
+ * Usage:
+ *   node watch.mjs              # normal run
+ *   node watch.mjs --dry-run    # print findings, never notify or write state
+ *
+ * Environment:
+ *   MIN_MEMORY_GB=32            memory threshold
+ *   NTFY_TOPIC=<topic>          ntfy topic (required for push)
+ *   NTFY_SERVER=https://ntfy.sh optional, self-hosted server
+ *   DISCORD_WEBHOOK=<url>       optional Discord webhook
+ *   DRY_RUN=1                   same as --dry-run
+ */
+
+import { readFile, writeFile, stat } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const STATE_FILE = join(HERE, "state.json");
+const HEARTBEAT_FILE = join(HERE, ".heartbeat");
+
+const UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
+  "(KHTML, like Gecko) Chrome/126.0 Safari/537.36";
+
+const DRY = process.argv.includes("--dry-run") || process.env.DRY_RUN === "1";
+const MIN_GB = Number(process.env.MIN_MEMORY_GB || 32);
+const MEM_RE = new RegExp(`\\b${MIN_GB}\\s?GB\\b`, "i");
+
+const money = (n) =>
+  "CA$" + Number(n).toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Pull the storage size out of a listing title, ignoring the RAM figure. */
+function storageFrom(title) {
+  const tokens = String(title).match(/\b\d+\s?(?:GB|TB)\b/gi) || [];
+  const storage = tokens.filter((t) => !new RegExp(`^${MIN_GB}\\s?GB$`, "i").test(t.replace(/\s+/g, "")));
+  return storage.length ? storage[storage.length - 1].replace(/\s+/g, "") : "";
+}
+
+async function get(url, headers = {}) {
+  const res = await fetch(url, {
+    headers: { "user-agent": UA, accept: "*/*", ...headers },
+    redirect: "follow",
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
+  return res;
+}
+
+/* ------------------------------------------------------------------ */
+/* Sources                                                             */
+/* ------------------------------------------------------------------ */
+
+async function appleRefurb() {
+  const res = await get(
+    `https://www.apple.com/ca/shop/refurbished/mac/mac-mini?ts=${Date.now()}`,
+  );
+  const html = await res.text();
+  const marker = "window.REFURB_GRID_BOOTSTRAP = ";
+  const start = html.indexOf(marker);
+  if (start < 0) throw new Error("Apple: bootstrap JSON not found");
+
+  // Extract the balanced JSON object that follows the marker.
+  let i = start + marker.length;
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  let end = -1;
+  for (; i < html.length; i++) {
+    const c = html[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (c.charCodeAt(0) === 92) esc = true;
+      else if (c === '"') inStr = false;
+    } else if (c === '"') inStr = true;
+    else if (c === "{") depth++;
+    else if (c === "}") {
+      depth--;
+      if (depth === 0) { end = i + 1; break; }
+    }
+  }
+  if (end < 0) throw new Error("Apple: unterminated JSON");
+
+  const json = JSON.parse(html.slice(start + marker.length, end));
+  return (json.tiles || [])
+    .filter((t) => {
+      const d = t?.filters?.dimensions;
+      return d?.refurbClearModel === "macmini" && d?.tsMemorySize === `${MIN_GB}gb`;
+    })
+    .map((t) => {
+      const d = t.filters.dimensions;
+      const title = (t.title || "").replace(/^Refurbished /, "").trim();
+      return {
+        source: "Apple",
+        id: t.partNumber,
+        title,
+        config: `${String(d.tsMemorySize).toUpperCase()} / ${String(d.dimensionCapacity).toUpperCase()}`,
+        price: Number(t?.price?.currentPrice?.raw_amount || 0),
+        url: "https://www.apple.com" + t.productDetailsUrl,
+        note: "Apple Certified Refurbished · 1-year warranty",
+      };
+    });
+}
+
+async function openbox() {
+  const res = await get("https://openbox.ca/collections/apple-imacs/products.json?limit=250", {
+    accept: "application/json",
+  });
+  const json = await res.json();
+  const hits = [];
+  for (const p of json.products || []) {
+    if (!/mac ?mini/i.test(p.title) || !MEM_RE.test(p.title)) continue;
+    const variants = (p.variants || []).filter((v) => v.available);
+    if (!variants.length) continue;
+    // Use the cheapest available variant for the headline price.
+    const v = variants.reduce((a, b) => (Number(a.price) <= Number(b.price) ? a : b));
+    hits.push({
+      source: "openbox",
+      id: `${p.handle}:${v.id}`,
+      title: p.title,
+      config: [MIN_GB + "GB", storageFrom(p.title)].filter(Boolean).join(" / "),
+      price: Number(v.price),
+      url: `https://openbox.ca/products/${p.handle}`,
+      note: /open ?box/i.test(p.title) ? "Open box · 1-year warranty" : "New · 1-year warranty",
+    });
+  }
+  return hits;
+}
+
+async function bestBuy() {
+  const res = await get(
+    "https://www.bestbuy.ca/api/v2/json/search?query=mac%20mini&pageSize=100",
+    { accept: "application/json" },
+  );
+  const json = await res.json();
+  const candidates = (json.products || []).filter(
+    (p) => /mac ?mini/i.test(p.name) && MEM_RE.test(p.name),
+  );
+
+  const hits = [];
+  for (const p of candidates) {
+    // Search results carry no availability, so check the product endpoint.
+    const detail = await (
+      await get(`https://www.bestbuy.ca/api/v2/json/product/${p.sku}?lang=en-CA`, {
+        accept: "application/json",
+      })
+    ).json();
+    const a = detail.availability || {};
+    // Skip third-party marketplace sellers; only Best Buy's own stock.
+    if (detail.isMarketplace === true) continue;
+    const inStock =
+      a.isAvailableOnline === true ||
+      a.onlineAvailability === "InStock" ||
+      a.inStoreAvailability === "Available" ||
+      detail.isPurchasable === true;
+    if (!inStock) continue;
+
+    const price = Number(detail.salePrice ?? p.salePrice ?? p.regularPrice);
+    const list = Number(detail.regularPrice ?? p.regularPrice);
+    hits.push({
+      source: "Best Buy",
+      id: String(p.sku),
+      title: p.name,
+      config: [MIN_GB + "GB", storageFrom(p.name)].filter(Boolean).join(" / "),
+      price,
+      url: "https://www.bestbuy.ca" + p.productUrl,
+      note:
+        list > price
+          ? `On sale · save ${money(list - price)} (reg. ${money(list)})`
+          : "In stock",
+    });
+  }
+  return hits;
+}
+
+const SOURCES = [
+  ["Apple", appleRefurb],
+  ["openbox", openbox],
+  ["Best Buy", bestBuy],
+];
+
+/* ------------------------------------------------------------------ */
+/* Notification                                                        */
+/* ------------------------------------------------------------------ */
+
+function formatHits(hits) {
+  return hits
+    .map(
+      (h) =>
+        `[${h.source}] ${h.title}\n` +
+        `  ${h.config} · ${money(h.price)}\n` +
+        `  ${h.note}\n` +
+        `  ${h.url}`,
+    )
+    .join("\n\n");
+}
+
+async function notify(hits) {
+  const body = formatHits(hits);
+  const title = `Mac mini ${MIN_GB}GB restock (${hits.length})`;
+
+  if (!DRY && process.env.NTFY_TOPIC) {
+    const server = (process.env.NTFY_SERVER || "https://ntfy.sh").replace(/\/+$/, "");
+    const res = await fetch(`${server}/${encodeURIComponent(process.env.NTFY_TOPIC)}`, {
+      method: "POST",
+      headers: {
+        Title: title, // ntfy requires an ASCII title
+        Priority: "high",
+        Tags: "computer",
+      },
+      body,
+    });
+    if (!res.ok) console.error(`ntfy failed: HTTP ${res.status}`);
+  }
+
+  if (!DRY && process.env.DISCORD_WEBHOOK) {
+    const res = await fetch(process.env.DISCORD_WEBHOOK, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: `**${title}**\n${body}`.slice(0, 1900) }),
+    });
+    if (!res.ok) console.error(`Discord failed: HTTP ${res.status}`);
+  }
+
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    await writeFile(process.env.GITHUB_STEP_SUMMARY, `## ${title}\n\n${body}\n`, { flag: "a" });
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Main                                                                */
+/* ------------------------------------------------------------------ */
+
+async function loadState() {
+  try {
+    return JSON.parse(await readFile(STATE_FILE, "utf8"));
+  } catch {
+    return { seen: {} };
+  }
+}
+
+async function touchHeartbeat() {
+  if (DRY) return;
+  try {
+    const s = await stat(HEARTBEAT_FILE);
+    if (Date.now() - s.mtimeMs < 7 * 24 * 3600 * 1000) return;
+  } catch {
+    /* missing */
+  }
+  await writeFile(HEARTBEAT_FILE, new Date().toISOString() + "\n");
+}
+
+async function main() {
+  const state = (await loadState()) || { seen: {} };
+  state.seen = state.seen || {};
+  const fresh = [];
+  let hadError = false;
+
+  for (const [name, fn] of SOURCES) {
+    try {
+      const hits = await fn();
+      const prev = new Set(state.seen[name] || []);
+      const newOnes = hits.filter((h) => !prev.has(h.id));
+      // A successful check replaces the snapshot: items that disappeared can
+      // alert again when they return.
+      state.seen[name] = hits.map((h) => h.id);
+      console.log(
+        `${name}: ${hits.length} match(es)` +
+          (hits.length ? `, ${newOnes.length} new` : ""),
+      );
+      fresh.push(...newOnes);
+    } catch (err) {
+      hadError = true;
+      // Keep the previous snapshot so a transient failure does not re-alert.
+      console.error(`${name}: ${err.message}`);
+    }
+  }
+
+  if (fresh.length) {
+    console.log("\n" + formatHits(fresh) + "\n");
+    await notify(fresh);
+  } else {
+    console.log("Nothing new.");
+  }
+
+  if (!DRY) {
+    await writeFile(STATE_FILE, JSON.stringify(state, null, 2) + "\n");
+    await touchHeartbeat();
+  }
+
+  // A source failure is not fatal: the next scheduled run retries.
+  process.exitCode = 0;
+  if (hadError) console.error("One or more sources failed; state kept for those.");
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
