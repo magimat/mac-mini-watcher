@@ -4,7 +4,7 @@
  *
  * Checks Apple Certified Refurbished, openbox.ca and Best Buy Canada for
  * Mac mini configurations with a given amount of unified memory (32GB by
- * default), and notifies via ntfy and/or a Discord webhook.
+ * default), and notifies by email and/or a Discord webhook.
  *
  * State is kept in state.json so each unit is announced only once. A unit
  * that sells out and comes back is announced again.
@@ -15,8 +15,8 @@
  *
  * Environment:
  *   MIN_MEMORY_GB=32            memory threshold
- *   NTFY_TOPIC=<topic>          ntfy topic (required for push)
- *   NTFY_SERVER=https://ntfy.sh optional, self-hosted server
+ *   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, EMAIL_TO, EMAIL_FROM
+ *                               email delivery
  *   DISCORD_WEBHOOK=<url>       optional Discord webhook
  *   DRY_RUN=1                   same as --dry-run
  */
@@ -248,20 +248,6 @@ async function sendEmail(hits, body, title) {
 async function notify(hits) {
   const body = formatHits(hits);
   const title = `Mac mini ${MIN_GB}GB restock (${hits.length})`;
-
-  if (!DRY && process.env.NTFY_TOPIC) {
-    const server = (process.env.NTFY_SERVER || "https://ntfy.sh").replace(/\/+$/, "");
-    const res = await fetch(`${server}/${encodeURIComponent(process.env.NTFY_TOPIC)}`, {
-      method: "POST",
-      headers: {
-        Title: title, // ntfy requires an ASCII title
-        Priority: "high",
-        Tags: "computer",
-      },
-      body,
-    });
-    if (!res.ok) console.error(`ntfy failed: HTTP ${res.status}`);
-  }
 
   if (!DRY && process.env.DISCORD_WEBHOOK) {
     const res = await fetch(process.env.DISCORD_WEBHOOK, {

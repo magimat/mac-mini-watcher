@@ -36,8 +36,6 @@ jobs:
       - name: Check stock
         env:
           MIN_MEMORY_GB: "32"
-          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-          NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}

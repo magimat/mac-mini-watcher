@@ -1,15 +1,16 @@
 # Mac mini 32GB restock watcher (Canada)
 
-Runs in GitHub Actions every 15 minutes and alerts you when a **Mac mini with
-32GB unified memory** appears at:
+Runs every 5 minutes and alerts you when a **Mac mini with 32GB unified
+memory** appears at:
 
 - **Apple Certified Refurbished** (Apple.ca)
 - **openbox.ca** (new or open-box, 1-year warranty)
 - **Best Buy Canada** (in stock online or at a store)
 
-Notifications go to **ntfy** (free, no account, phone push) and optionally a
-**Discord** webhook. Each unit is announced once; if it sells out and returns,
-you get a new alert.
+GitHub's own scheduler is unreliable, so **cron-job.org** triggers the
+workflow every 5 minutes; GitHub only does the work. Alerts are sent by
+**email** (Gmail/iCloud/Outlook SMTP) and optionally a **Discord** webhook.
+Each unit is announced once; if it sells out and returns, you get a new alert.
 
 ## Deploy (5 minutes)
 
@@ -28,23 +29,7 @@ git remote add origin https://github.com/<YOUR-USER>/mac-mini-watcher.git
 git push -u origin main
 ```
 
-### 2. Pick an ntfy topic
-
-Install the **ntfy** app (iOS/Android) or open <https://ntfy.sh/app>.
-Subscribe to a topic name that is hard to guess, for example
-`mm-watch-7f3k9q2x`. Anyone who knows the topic can read it, so treat it as a
-password.
-
-In the repo: **Settings → Secrets and variables → Actions → New repository
-secret**, add:
-
-| Secret | Value |
-|---|---|
-| `NTFY_TOPIC` | your topic, e.g. `mm-watch-7f3k9q2x` |
-| `NTFY_SERVER` | optional, only for self-hosted ntfy |
-| `DISCORD_WEBHOOK` | optional, a Discord webhook URL |
-
-### Email alerts (instead of or alongside ntfy)
+### 2. Email alerts
 
 Email is sent through your own mail provider's SMTP server, so no third-party
 service is involved. Add these **secrets** (Settings → Secrets and variables →
@@ -76,18 +61,32 @@ retries.
 
 **Actions** tab → enable workflows if prompted → select **Mac mini 32GB
 restock watcher** → **Run workflow** to test. You should get a run in a few
-seconds; it only sends a notification if something is in stock.
+seconds; it only sends an email if something is in stock.
+
+### 4. Trigger it every 5 minutes
+
+GitHub's `schedule` fires unreliably (often hours late), so point a free
+cron service at the workflow. On cron-job.org, create a job with:
+
+- URL: `https://api.github.com/repos/<owner>/<repo>/actions/workflows/watch.yml/dispatches`
+- Method: `POST`, every 5 minutes
+- Headers: `Authorization: Bearer <fine-grained PAT>` (Actions: read and write),
+  `Accept: application/vnd.github+json`, `Content-Type: application/json`
+- Body: `{"ref":"main"}`
+
+A test run must return **204**. GitHub's own schedule stays as a 6-hour
+watchdog in case the external trigger fails.
 
 ## Good to know
 
-- **Timing:** GitHub's cron is best-effort and can run a few minutes late.
-  That is fine for restocks that last hours, but it is not a millisecond bot.
+- **Timing:** cron-job.org is punctual; a dispatched run normally starts in
+  under a minute. GitHub's own 6-hour schedule is only a fallback.
 - **Staying enabled:** GitHub disables scheduled workflows after 60 days with
   no repository commits. The job commits `state.json` when stock changes and a
   `.heartbeat` file weekly, which keeps it active.
-- **Cost:** free on a private repo within GitHub's Actions free tier (this job
-  uses well under a minute per run).
-- **ntfy topic privacy:** use a random topic; don't reuse a common word.
+- **Cost:** free — the repo is public, so Actions minutes are unlimited.
+- **Token renewal:** the fine-grained PAT expires (90 days by default). Renew
+  it in the cron-job.org header when it does, or the trigger stops.
 
 ## Test locally
 
