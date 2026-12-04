@@ -2,9 +2,9 @@ name: Mac mini 32GB restock watcher
 
 on:
   schedule:
-    # 5 minutes is GitHub's minimum. Public repos get unlimited Actions
-    # minutes, so this cadence costs nothing. Runs can still be delayed.
-    - cron: "*/5 * * * *"
+    # Watchdog only: cron-job.org is the primary trigger every 5 minutes.
+    # GitHub's own scheduler is unreliable and can run hours late.
+    - cron: "0 */6 * * *"
   workflow_dispatch:
     inputs:
       test_email:
