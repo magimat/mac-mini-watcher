@@ -2,8 +2,8 @@ name: Mac mini 32GB restock watcher
 
 on:
   schedule:
-    # GitHub's scheduler is best-effort; runs can be delayed a few minutes.
-    - cron: "*/15 * * * *"
+    # GitHub's minimum interval is 5 minutes; runs can still be delayed under load.
+    - cron: "*/5 * * * *"
   workflow_dispatch:
     inputs:
       test_email:
