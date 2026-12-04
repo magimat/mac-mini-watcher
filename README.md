@@ -44,6 +44,39 @@ secret**, add:
 | `NTFY_SERVER` | optional, only for self-hosted ntfy |
 | `DISCORD_WEBHOOK` | optional, a Discord webhook URL |
 
+### Email alerts (instead of or alongside ntfy)
+
+Email is sent through your own mail provider's SMTP server, so no third-party
+service is involved. Add these **repository variables** (Settings → Secrets and
+variables → Actions → **Variables** tab):
+
+| Variable | Example |
+|---|---|
+| `SMTP_HOST` | `smtp.gmail.com` |
+| `SMTP_PORT` | `465` |
+| `SMTP_USER` | `you@gmail.com` |
+| `EMAIL_TO` | where alerts go (can be the same) |
+| `EMAIL_FROM` | optional, defaults to `SMTP_USER` |
+
+And one **secret**:
+
+| Secret | Value |
+|---|---|
+| `SMTP_PASS` | an app password for that mailbox |
+
+Provider settings:
+
+| Provider | Host | Port | Password |
+|---|---|---|---|
+| Gmail | `smtp.gmail.com` | 465 | App password (needs 2-Step Verification) |
+| iCloud | `smtp.mail.me.com` | 587 | App-specific password |
+| Outlook | `smtp-mail.outlook.com` | 587 | App password |
+| Yahoo | `smtp.mail.yahoo.com` | 465 | App password |
+
+Use an app password, never your normal login password. If sending fails the
+workflow run turns red and the item is not marked as seen, so the next run
+retries.
+
 ### 3. Turn it on
 
 **Actions** tab → enable workflows if prompted → select **Mac mini 32GB

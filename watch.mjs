@@ -204,6 +204,47 @@ function formatHits(hits) {
     .join("\n\n");
 }
 
+async function sendEmail(hits, body, title) {
+  const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, EMAIL_TO, EMAIL_FROM } = process.env;
+  if (DRY || !SMTP_HOST || !SMTP_USER || !SMTP_PASS || !EMAIL_TO) return;
+
+  const { default: nodemailer } = await import("nodemailer");
+  const port = Number(SMTP_PORT || 587);
+  const transport = nodemailer.createTransport({
+    host: SMTP_HOST,
+    port,
+    secure: port === 465,
+    auth: { user: SMTP_USER, pass: SMTP_PASS },
+  });
+
+  const esc = (s) =>
+    String(s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+
+  const html =
+    `<h2>${esc(title)}</h2>` +
+    hits
+      .map(
+        (h) =>
+          `<p><strong>[${esc(h.source)}] ${esc(h.title)}</strong><br>` +
+          `${esc(h.config)} &middot; <strong>${esc(money(h.price))}</strong><br>` +
+          `${esc(h.note)}<br>` +
+          `<a href="${esc(h.url)}">${esc(h.url)}</a></p>`,
+      )
+      .join("");
+
+  await transport.sendMail({
+    from: EMAIL_FROM || SMTP_USER,
+    to: EMAIL_TO,
+    subject: title,
+    text: body,
+    html,
+  });
+}
+
 async function notify(hits) {
   const body = formatHits(hits);
   const title = `Mac mini ${MIN_GB}GB restock (${hits.length})`;
@@ -229,6 +270,13 @@ async function notify(hits) {
       body: JSON.stringify({ content: `**${title}**\n${body}`.slice(0, 1900) }),
     });
     if (!res.ok) console.error(`Discord failed: HTTP ${res.status}`);
+  }
+
+  // Email is the primary channel when configured. A failure throws so the
+  // run fails visibly and the items are not marked as seen.
+  if (!DRY && process.env.SMTP_HOST && process.env.SMTP_PASS && process.env.EMAIL_TO) {
+    await sendEmail(hits, body, title);
+    console.log(`Email sent to ${process.env.EMAIL_TO}`);
   }
 
   if (process.env.GITHUB_STEP_SUMMARY) {
