@@ -98,6 +98,33 @@ node watch.mjs --dry-run
 Prints current matches without notifying or writing state. Useful when a
 store changes its page layout.
 
+## Run on a NAS (recommended for reliability)
+
+GitHub's cron scheduler is best-effort and can be delayed by hours, so an
+always-on machine is the dependable option. A NAS with Docker works well:
+
+```sh
+cp .env.example .env      # then fill in the Gmail app password
+mkdir -p data
+docker compose up -d --build
+docker logs -f mac-mini-watcher
+```
+
+The container checks every `CHECK_INTERVAL` seconds (300 by default), keeps
+its dedupe state in `./data/state.json`, and restarts automatically. Nothing
+leaves your network except the store requests and the SMTP connection.
+
+If the NAS can't run Docker but has a task scheduler, it can instead call the
+GitHub workflow every 5 minutes:
+
+```sh
+curl -fsS -X POST \
+  -H "Authorization: Bearer <fine-grained PAT>" \
+  -H "Accept: application/vnd.github+json" \
+  -d '{"ref":"main"}' \
+  https://api.github.com/repos/<owner>/<repo>/actions/workflows/watch.yml/dispatches
+```
+
 ## Tuning
 
 - `MIN_MEMORY_GB`: set to `24` in the workflow to also include 24GB units.

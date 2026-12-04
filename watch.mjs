@@ -26,8 +26,8 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const STATE_FILE = join(HERE, "state.json");
-const HEARTBEAT_FILE = join(HERE, ".heartbeat");
+const STATE_FILE = process.env.STATE_FILE || join(HERE, "state.json");
+const HEARTBEAT_FILE = process.env.HEARTBEAT_FILE || join(HERE, ".heartbeat");
 
 const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +

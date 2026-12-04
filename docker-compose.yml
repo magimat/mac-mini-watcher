@@ -1,0 +1,12 @@
+services:
+  watcher:
+    build: .
+    container_name: mac-mini-watcher
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      CHECK_INTERVAL: "300"
+      STATE_FILE: /data/state.json
+      HEARTBEAT_FILE: /data/.heartbeat
+    volumes:
+      - ./data:/data
